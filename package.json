@@ -1,0 +1,1 @@
+{"description":"Addon TorBox Biblioteca para Stremio/Nuvio/Arvio: catalogo e reproducao da biblioteca TorBox","engines":{"node":">=18"},"main":"server.js","name":"torbox-biblioteca","scripts":{"start":"node server.js"},"version":"0.1.0"}

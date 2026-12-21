@@ -1,0 +1,10 @@
+services:
+  - type: web
+    name: torbox-biblioteca
+    runtime: node
+    plan: free
+    buildCommand: ""
+    startCommand: node server.js
+    envVars:
+      - key: TORBOX_API_KEY
+        sync: false
