@@ -21,6 +21,18 @@ Environment), nunca no chat nem em ficheiros:
 
 Sem a chave o addon arranca na mesma e os catalogos abrem vazios.
 
+## So os metidos a mao
+
+O TorBox nao regista quem adicionou cada torrent (o painel e addons como
+Torrentio/Comet usam a mesma chamada), por isso os manuais marcam-se no
+painel do TorBox com a etiqueta `manual` (ou AirLock). Por defeito o addon
+so mostra esses; os adicionados automaticamente pelos addons ficam de fora.
+
+- `TORBOX_TAG` - nome da etiqueta (defeito `manual`).
+- `TORBOX_FILTER=since` + `TORBOX_SINCE=<data ISO>` - alternativa: so itens
+  adicionados depois dessa data (os automaticos depois dela tambem entram).
+- `TORBOX_FILTER=all` - mostra tudo, sem filtro.
+
 ## Deploy (Render)
 
 New > Blueprint > escolher este repositorio > colar `TORBOX_API_KEY` >

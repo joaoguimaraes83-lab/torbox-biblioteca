@@ -2,6 +2,12 @@
 // Lists the user's own TorBox library (torrents + web downloads) as catalogs
 // and resolves playable streams via TorBox requestdl.
 // Env: TORBOX_API_KEY (only in the hosting panel, e.g. Render Environment).
+// Manual-only filter (default): TorBox has NO field saying who added an item
+// (dashboard vs Torrentio/Comet use the same createtorrent call), so manual
+// items are marked by the user in the TorBox dashboard with the tag "manual"
+// (TORBOX_TAG to rename) or with AirLock. TORBOX_FILTER=since + TORBOX_SINCE=
+// <ISO date> shows only items added after that date instead (auto-added items
+// after the cutoff also appear); TORBOX_FILTER=all disables filtering.
 // The key is never sent to the client: requestdl is called server-side and
 // only the short-lived CDN link is returned as the stream URL.
 const http = require('http');
@@ -11,8 +17,8 @@ const TTL = 2 * 60 * 1000; // library cache; TorBox list itself caches ~600s
 let cache = { at: 0, items: [] };
 
 const manifest = {
-  id: 'org.torbox.biblioteca', version: '0.1.0', name: 'TorBox Biblioteca',
-  description: 'A tua biblioteca TorBox: torrents e downloads web, prontos a reproduzir',
+  id: 'org.torbox.biblioteca', version: '0.2.0', name: 'TorBox Biblioteca',
+  description: 'So os que meteste a mao no TorBox (etiqueta manual ou AirLock), prontos a reproduzir',
   resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'],
   idPrefixes: ['tb:'],
   catalogs: [
@@ -26,6 +32,20 @@ const manifest = {
 
 const VIDEO = /\.(mkv|mp4|avi|mov|wmv|m4v|webm|ts|m2ts|mpg|mpeg|flv)$/i;
 const key = () => (process.env.TORBOX_API_KEY || '').trim();
+const FILTER = (process.env.TORBOX_FILTER || 'manual').trim().toLowerCase();
+const TAG = (process.env.TORBOX_TAG || 'manual').trim().toLowerCase();
+const SINCE = Date.parse(process.env.TORBOX_SINCE || '');
+
+// Manual = user marked it in the TorBox dashboard: tag "manual" or AirLock.
+// Addons (Torrentio/Comet) never set either, so this excludes auto-added items.
+function isManual(it) {
+  if (FILTER === 'all') return true;
+  if (FILTER === 'since')
+    return !isNaN(SINCE) && Date.parse(it.created_at || '') >= SINCE;
+  const tags = Array.isArray(it.tags) ? it.tags : [];
+  return it.airlocked === true ||
+    tags.some(t => String(t).trim().toLowerCase() === TAG);
+}
 
 async function api(path) {
   const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + key() } });
@@ -51,10 +71,17 @@ async function loadLibrary() {
   if (cache.at && Date.now() - cache.at < TTL) return cache.items;
   const items = [];
   for (const { kind } of KINDS) {
-    let list;
-    try { list = await api(`/${kind}/mylist?bypass_cache=true&limit=1000`); }
-    catch (e) { console.log('mylist', kind, e.message); continue; }
-    for (const it of (Array.isArray(list) ? list : [])) {
+    let list = [];
+    try {
+      for (let offset = 0; ; offset += 1000) {
+        const page = await api(`/${kind}/mylist?bypass_cache=true&limit=1000&offset=${offset}`);
+        if (!Array.isArray(page) || !page.length) break;
+        list.push(...page);
+        if (page.length < 1000) break;
+      }
+    } catch (e) { console.log('mylist', kind, e.message); continue; }
+    for (const it of list) {
+      if (!isManual(it)) continue;
       if (it.download_finished === false && it.download_present === false) continue;
       for (const f of (it.files || [])) {
         const fname = f.name || f.short_name || '';
@@ -114,6 +141,7 @@ const server = http.createServer(async (req, res) => {
   try {
     if (url.pathname === '/' || url.pathname === '/health')
       return send(200, { ok: true, service: 'TorBox Biblioteca', items: cache.items.length,
+        filter: FILTER, tag: FILTER === 'manual' ? TAG : undefined,
         updatedAt: cache.at ? new Date(cache.at).toISOString() : null,
         torboxConfigured: Boolean(key()) });
     if (url.pathname === '/manifest.json') return send(200, manifest);
@@ -154,5 +182,7 @@ const server = http.createServer(async (req, res) => {
     send(404, { error: 'not found' });
   } catch (e) { console.log(e); send(500, { error: String(e.message || e) }); }
 });
-server.listen(PORT, () => { console.log('TorBox Biblioteca on', PORT, 'key configured:', Boolean(key()));
-  loadLibrary().catch(e => console.log('warmup', e.message)); });
+if (require.main === module)
+  server.listen(PORT, () => { console.log('TorBox Biblioteca on', PORT, 'key configured:', Boolean(key()), 'filter:', FILTER);
+    loadLibrary().catch(e => console.log('warmup', e.message)); });
+module.exports = { isManual };
