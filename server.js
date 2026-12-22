@@ -17,7 +17,7 @@ const TTL = 2 * 60 * 1000; // library cache; TorBox list itself caches ~600s
 let cache = { at: 0, items: [] };
 
 const manifest = {
-  id: 'org.torbox.biblioteca', version: '0.2.0', name: 'TorBox Biblioteca',
+  id: 'org.torbox.biblioteca', version: '0.2.1', name: 'TorBox Biblioteca',
   description: 'So os que meteste a mao no TorBox (etiqueta manual ou AirLock), prontos a reproduzir',
   resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'],
   idPrefixes: ['tb:'],
@@ -48,7 +48,7 @@ function isManual(it) {
 }
 
 async function api(path) {
-  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + key() } });
+  const r = await fetch(API + path, { headers: { Authorization: 'Bearer ' + key() }, signal: AbortSignal.timeout(20000) });
   const d = await r.json().catch(() => null);
   if (!r.ok || !d || d.success === false)
     throw new Error(path.split('?')[0] + ' -> ' + r.status + (d && d.detail ? ' ' + d.detail : ''));
@@ -66,9 +66,15 @@ const KINDS = [
   { kind: 'webdl', idParam: 'web_id' },
 ];
 
-async function loadLibrary() {
-  if (!key()) return [];
-  if (cache.at && Date.now() - cache.at < TTL) return cache.items;
+let libraryInflight = null;
+function loadLibrary() {
+  if (!key()) return Promise.resolve([]);
+  if (cache.at && Date.now() - cache.at < TTL) return Promise.resolve(cache.items);
+  if (!libraryInflight)
+    libraryInflight = doLoadLibrary().finally(() => { libraryInflight = null; });
+  return libraryInflight;
+}
+async function doLoadLibrary() {
   const items = [];
   for (const { kind } of KINDS) {
     let list = [];
@@ -92,7 +98,7 @@ async function loadLibrary() {
           kind, itemId: it.id, fileId: f.id, size: f.size || 0,
           type: ep ? 'series' : 'movie',
           season: ep ? +ep[1] : undefined, episode: ep ? +ep[2] : undefined,
-          name: clean(fname), torrentName: clean(it.name || ''),
+          name: clean(fname), ext: (fname.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase(), torrentName: clean(it.name || ''),
           added: it.created_at || it.updated_at || '',
         });
       }
@@ -122,7 +128,7 @@ async function resolveStream(id) {
   if (!p || !key()) return [];
   const { idParam } = KINDS.find(k => k.kind === p.kind);
   const q = new URLSearchParams({ token: key(), [idParam]: p.itemId, file_id: p.fileId });
-  const r = await fetch(`${API}/${p.kind}/requestdl?${q}`);
+  const r = await fetch(`${API}/${p.kind}/requestdl?${q}`, { signal: AbortSignal.timeout(20000) });
   const d = await r.json().catch(() => null);
   if (!r.ok || !d || d.success === false || typeof d.data !== 'string' || !d.data.startsWith('http')) {
     console.log('requestdl failed', p.kind, p.itemId, p.fileId, r.status, d && d.detail);
@@ -132,13 +138,14 @@ async function resolveStream(id) {
   const it = items.find(i => i.kind === p.kind && i.itemId === p.itemId && i.fileId === p.fileId);
   return [{ url: d.data, name: 'TorBox Biblioteca',
     title: it ? `${it.name}\n${fmtSize(it.size)}` : 'TorBox',
-    behaviorHints: { notWebReady: /\.(mkv|avi|wmv|ts|m2ts)$/i.test(it ? it.name : '') || undefined } }];
+    behaviorHints: { notWebReady: /\.(mkv|avi|wmv|ts|m2ts)$/i.test(it ? it.ext || '' : '') || undefined, filename: it ? it.name + (it.ext || '') : undefined } }];
 }
 
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, 'http://x');
   const send = (code, body) => { res.writeHead(code, { 'Content-Type': 'application/json', 'Access-Control-Allow-Origin': '*' }); res.end(JSON.stringify(body)); };
   try {
+    if (req.method === 'OPTIONS') { res.writeHead(204, { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Methods': 'GET,HEAD,OPTIONS', 'Access-Control-Allow-Headers': '*' }); return res.end(); }
     if (url.pathname === '/' || url.pathname === '/health')
       return send(200, { ok: true, service: 'TorBox Biblioteca', items: cache.items.length,
         filter: FILTER, tag: FILTER === 'manual' ? TAG : undefined,
