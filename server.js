@@ -23,7 +23,7 @@ let cache = { at: 0, items: [] };
 let nextRetryAt = 0;
 
 const manifest = {
-  id: 'org.torbox.biblioteca', version: '0.2.4', name: 'TorBox Biblioteca',
+  id: 'org.torbox.biblioteca', version: '0.2.5', name: 'TorBox Biblioteca',
   description: 'So os que meteste a mao no TorBox (etiqueta manual ou AirLock), prontos a reproduzir',
   resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'],
   idPrefixes: ['tb:'],
@@ -142,7 +142,7 @@ async function doLoadLibrary() {
           kind, itemId: normId(it.id), fileId: normId(f.id), size,
           type: ep ? 'series' : 'movie',
           season: ep ? +ep[1] : undefined, episode: ep ? +ep[2] : undefined,
-          name: clean(fname), ext: (fname.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase(), torrentName: clean(it.name),
+          name: clean(fname) || clean(it.name) || 'Sem nome', ext: (fname.match(/\.[a-z0-9]+$/i) || [''])[0].toLowerCase(), torrentName: clean(it.name),
           added: typeof it.created_at === 'string' ? it.created_at
             : typeof it.updated_at === 'string' ? it.updated_at : '',
         });
@@ -177,8 +177,10 @@ const parseId = id => {
 
 const metaPreview = i => ({ id: itemIdOf(i), type: i.type, name: i.name,
   posterShape: 'poster',
-  description: [i.kind === 'webdl' ? 'Download web' : 'Torrent', fmtSize(i.size)].filter(Boolean).join(' - '),
-  releaseInfo: i.type === 'series' ? `T${i.season} E${i.episode}` : undefined });
+  description: [i.kind === 'webdl' ? 'Download web' : 'Torrent', fmtSize(i.size),
+    i.torrentName && i.torrentName !== i.name ? i.torrentName : null].filter(Boolean).join(' - '),
+  releaseInfo: i.type === 'series' ? `T${i.season} E${i.episode}`
+    : ((i.name.match(/\b(19|20)\d{2}\b/) || [])[0] || undefined) });
 
 async function resolveStream(id, expectedType) {
   const p = parseId(id);
@@ -249,8 +251,10 @@ const server = http.createServer(async (req, res) => {
         .filter(i => i.type === m[1]);
       const search = (extra.get('search') || '').slice(0, 200);
       if (search) {
-        const s = search.toLowerCase();
-        items = items.filter(i => i.name.toLowerCase().includes(s) || i.torrentName.toLowerCase().includes(s));
+        // Accent-insensitive: "acao" must find "Ação" and vice versa.
+        const norm = v => v.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+        const s = norm(search);
+        items = items.filter(i => norm(i.name).includes(s) || norm(i.torrentName).includes(s));
       }
       const rawSkip = extra.get('skip');
       // Any digit count: 8+ digits used to fail the regex and wrap to page 1.
@@ -268,7 +272,8 @@ const server = http.createServer(async (req, res) => {
       const meta = { ...metaPreview(it) };
       if (it.type === 'series')
         meta.videos = [{ id: `${id}:${it.season}:${it.episode}`, title: it.name,
-          season: it.season, episode: it.episode, released: it.added || undefined }];
+          season: it.season, episode: it.episode,
+          released: /^\d{4}-\d{2}-\d{2}/.test(it.added || '') ? it.added : undefined }];
       return send(200, { meta });
     }
 
