@@ -23,7 +23,7 @@ let cache = { at: 0, items: [] };
 let nextRetryAt = 0;
 
 const manifest = {
-  id: 'org.torbox.biblioteca', version: '0.2.3', name: 'TorBox Biblioteca',
+  id: 'org.torbox.biblioteca', version: '0.2.4', name: 'TorBox Biblioteca',
   description: 'So os que meteste a mao no TorBox (etiqueta manual ou AirLock), prontos a reproduzir',
   resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'],
   idPrefixes: ['tb:'],
@@ -253,7 +253,8 @@ const server = http.createServer(async (req, res) => {
         items = items.filter(i => i.name.toLowerCase().includes(s) || i.torrentName.toLowerCase().includes(s));
       }
       const rawSkip = extra.get('skip');
-      const skip = rawSkip && /^\d{1,7}$/.test(rawSkip) ? Number(rawSkip) : 0;
+      // Any digit count: 8+ digits used to fail the regex and wrap to page 1.
+      const skip = rawSkip && /^\d+$/.test(rawSkip) ? Number(rawSkip) : 0;
       return send(200, { metas: items.slice(skip, skip + 100).map(metaPreview) });
     }
 
