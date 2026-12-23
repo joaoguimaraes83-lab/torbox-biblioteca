@@ -23,7 +23,7 @@ let cache = { at: 0, items: [] };
 let nextRetryAt = 0;
 
 const manifest = {
-  id: 'org.torbox.biblioteca', version: '0.2.2', name: 'TorBox Biblioteca',
+  id: 'org.torbox.biblioteca', version: '0.2.3', name: 'TorBox Biblioteca',
   description: 'So os que meteste a mao no TorBox (etiqueta manual ou AirLock), prontos a reproduzir',
   resources: ['catalog', 'meta', 'stream'], types: ['movie', 'series'],
   idPrefixes: ['tb:'],
@@ -242,6 +242,8 @@ const server = http.createServer(async (req, res) => {
     // /catalog/<type>/<id>[/extra].json - extra may carry search=/skip= (genre not advertised: it was ignored)
     let m = url.pathname.match(/^\/catalog\/(movie|series)\/(torbox-filmes|torbox-series)(?:\/([^/]+))?\.json$/);
     if (m) {
+      if ((m[2] === 'torbox-filmes') !== (m[1] === 'movie'))
+        return send(404, { metas: [] }); // type/catalog mismatch, like the other addons
       const extra = m[3] ? new URLSearchParams(m[3]) : new URLSearchParams();
       let items = (await loadLibrary().catch(e => { console.log(e.message); return []; }))
         .filter(i => i.type === m[1]);
